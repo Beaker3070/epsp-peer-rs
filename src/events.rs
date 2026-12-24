@@ -72,19 +72,58 @@ impl EpspEvent {
     }
     pub fn max_scale_value(&self) -> Option<i32> {
         match self {
-            EpspEvent::Earthquake { max_scale, .. } => max_scale.parse().ok(),
+            EpspEvent::Earthquake { max_scale, .. } => scale_value(max_scale),
             _ => None,
         }
     }
 }
 
+/// 震度コード (本家 ScaleConverter / SettingViewModel の表)。
+/// 45=5弱、46=5弱以上（推定）、50=5強、55=6弱、60=6強、70=7。
+/// EPSPパケットでは震度が「6弱」のようなラベル文字列で届き、
+/// JSON APIでは 55 のような数値コードで届くため、両方を受ける。
+pub fn scale_value(scale: &str) -> Option<i32> {
+    match scale.trim() {
+        "1" | "10" => Some(10), "2" | "20" => Some(20),
+        "3" | "30" => Some(30), "4" | "40" => Some(40),
+        "5弱" | "45" => Some(45),
+        "5弱以上（推定）" | "46" => Some(46),
+        "5強" | "50" => Some(50),
+        "6弱" | "55" => Some(55),
+        "6強" | "60" => Some(60),
+        "7" | "70" => Some(70),
+        other => other.parse::<i32>().ok().filter(|v| *v > 0),
+    }
+}
+
+/// 内部表現を震度コード文字列にそろえる (不明・3以上などはそのまま)。
+pub fn normalize_scale(scale: &str) -> String {
+    match scale_value(scale) {
+        Some(v) => v.to_string(),
+        None => scale.to_string(),
+    }
+}
+
 pub fn scale_label(scale: &str) -> String {
-    match scale {
+    match scale.trim() {
         "10" => "1".into(), "20" => "2".into(), "30" => "3".into(), "40" => "4".into(),
-        "45" => "5弱".into(), "46" => "5強".into(), "50" => "6弱".into(),
-        "55" => "6強".into(), "60" | "70" => "7".into(),
+        "45" => "5弱".into(), "46" => "5弱以上（推定）".into(),
+        "50" => "5強".into(), "55" => "6弱".into(),
+        "60" => "6強".into(), "70" => "7".into(),
         other => other.to_string(),
     }
+}
+
+/// EPSPの緯度・経度 ("N35.5" / "E140.8" / "S.. " / "W..") と
+/// 数値文字列の両方を度に変換する (本家 EPSPQuakeView と同じ符号規則)。
+pub fn parse_coordinate(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let (sign, digits) = match text.chars().next()? {
+        'N' | 'E' => (1.0, &text[1..]),
+        'S' | 'W' => (-1.0, &text[1..]),
+        _ => (1.0, text),
+    };
+    digits.parse::<f64>().ok().map(|v| sign * v)
 }
 
 fn now_ms() -> i64 {
@@ -109,7 +148,7 @@ pub fn parse_event(packet: &Packet, state: &SharedState) -> Option<EpspEvent> {
                 if d.is_empty() { continue; }
                 match d.chars().next().unwrap() {
                     '-' => pref = d[1..].to_string(),
-                    '+' => scale = d[1..].to_string(),
+                    '+' => scale = normalize_scale(&d[1..]),
                     '=' => comments.push(d[1..].replace("&newline;", "\n")),
                     '*' => points.push(ObservationPoint { prefecture: pref.clone(),
                         scale: scale.clone(), name: d[1..].to_string() }),
@@ -118,11 +157,11 @@ pub fn parse_event(packet: &Packet, state: &SharedState) -> Option<EpspEvent> {
             }
             Some(EpspEvent::Earthquake {
                 received_at: now, valid_signature: v.is_valid_signature, expired: v.is_expired,
-                occurred_time: a[0].into(), max_scale: a[1].into(),
+                occurred_time: a[0].into(), max_scale: normalize_scale(a[1]),
                 tsunami_type: a[2].parse().unwrap_or(-1), info_type: a[3].parse().unwrap_or(-1),
                 destination: a[4].into(), depth: a[5].into(), magnitude: a[6].into(),
-                is_correction: a[7] == "1", latitude: a[8].parse().ok(),
-                longitude: a[9].parse().ok(), issue_from: a[10].into(),
+                is_correction: a[7] == "1", latitude: parse_coordinate(a[8]),
+                longitude: parse_coordinate(a[9]), issue_from: a[10].into(),
                 points, comments, raw: format!("{} / {}", abstract_s, detail_s),
             })
         }
@@ -212,13 +251,14 @@ mod tests {
     #[test]
     fn parse_earthquake() {
         let p = Packet::from_strs(551, 1, &["2026/12/24 13:00:00", "sig",
-            "2026/12/24 12:59:00,40,0,1,千葉県東方沖,60,5.0,0,35.5,140.8,気象庁",
-            "-千葉県,+40,*千葉市中央区,*船橋市,-東京都,+30,*千代田区,=津波の心配はありません"]);
+            "2026/12/24 12:59:00,4,0,1,千葉県東方沖,60,5.0,0,N35.5,E140.8,気象庁",
+            "-千葉県,+4,*千葉市中央区,*船橋市,-東京都,+3,*千代田区,=津波の心配はありません"]);
         match parse_event(&p, &state()).unwrap() {
             EpspEvent::Earthquake { destination, max_scale, points, comments, latitude, .. } => {
                 assert_eq!(destination, "千葉県東方沖"); assert_eq!(max_scale, "40");
                 assert_eq!(points.len(), 3); assert_eq!(points[2].prefecture, "東京都");
-                assert_eq!(points[2].scale, "30"); assert_eq!(comments.len(), 1);
+                assert_eq!(points[0].scale, "40"); assert_eq!(points[2].scale, "30");
+                assert_eq!(comments.len(), 1);
                 assert_eq!(latitude, Some(35.5));
             } e => panic!("unexpected {:?}", e),
         }
@@ -261,5 +301,37 @@ mod tests {
         }
     }
     #[test]
-    fn scale_labels() { assert_eq!(scale_label("45"), "5弱"); assert_eq!(scale_label("70"), "7"); }
+    fn parse_earthquake_scale_labels() {
+        // EPSPパケットの震度はラベル文字列。6弱はコード55に正規化され、
+        // 5弱〜5強 (45/46/50) と混ざらないこと。
+        let p = Packet::from_strs(551, 1, &["2026/12/24 13:00:00", "sig",
+            "2026/12/24 12:59:00,6弱,0,3,千葉県,10,6.0,0,N35.5,E140.8,気象庁",
+            "-千葉県,+6弱,*千葉市,-東京都,+5強,*千代田区"]);
+        let e = parse_event(&p, &state()).unwrap();
+        assert_eq!(e.max_scale_value(), Some(55));
+        match e {
+            EpspEvent::Earthquake { max_scale, points, .. } => {
+                assert_eq!(max_scale, "55");
+                assert_eq!(points[0].scale, "55");
+                assert_eq!(points[1].scale, "50");
+            } e => panic!("unexpected {:?}", e),
+        }
+    }
+    #[test]
+    fn scale_labels() {
+        // 本家 ScaleConverter / SettingViewModel の表と一致すること
+        for (code, label) in [("10", "1"), ("20", "2"), ("30", "3"), ("40", "4"),
+                              ("45", "5弱"), ("46", "5弱以上（推定）"),
+                              ("50", "5強"), ("55", "6弱"), ("60", "6強"),
+                              ("70", "7")] {
+            assert_eq!(scale_label(code), label);
+            assert_eq!(scale_value(label), code.parse::<i32>().ok());
+            assert_eq!(normalize_scale(label), code);
+        }
+        assert_eq!(scale_value("不明"), None);
+        assert_eq!(normalize_scale("3以上"), "3以上");
+        assert_eq!(parse_coordinate("S33.9"), Some(-33.9));
+        assert_eq!(parse_coordinate("W70.6"), Some(-70.6));
+        assert_eq!(parse_coordinate("140.8"), Some(140.8));
+    }
 }

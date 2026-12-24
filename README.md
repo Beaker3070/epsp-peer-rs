@@ -53,7 +53,10 @@ cargo build --release --features gui
   地震感知情報の有無。効果音は本家同梱 mp3 を埋め込み、EEW読み上げ
   (VOICEVOX:四国めたん) も本家音声を連結再生する。再生は
   ffplay / mpg123 / mpv / paplay のいずれか (mp3対応)。無い場合は
-  `apt install ffmpeg` 等で導入。設定でカスタム音声ファイルも指定可
+  `apt install ffmpeg` 等で導入。設定の Rust版追加項目で、地震情報は
+  震度1〜7（5弱・5強・6弱・6強を含む）と海外ごとにカスタム音声
+  ファイルを指定でき、チェックボックスでカテゴリごとに音を無効化できる
+  (空欄は本家同梱音。感知・津波・EEWもファイル指定可)
 - 設定: `~/.config/epsp-peer-rs/config.txt` (key=value)。地域コード・
   ポート・最大接続数・通知条件・通知音ファイル。GUIの設定画面から保存可
 - 日本語フォントは同梱せず、システムフォント (Noto Sans CJK 等) を

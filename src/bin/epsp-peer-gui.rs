@@ -12,8 +12,13 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use epsp_peer_rs::core::{CoreHandle, StatusSnapshot};
-use epsp_peer_rs::events::{scale_label, EpspEvent, ObservationPoint};
-use epsp_peer_rs::settings::Settings;
+use epsp_peer_rs::events::{
+    normalize_scale, parse_coordinate, scale_label, scale_value, EpspEvent,
+    ObservationPoint,
+};
+use epsp_peer_rs::settings::{
+    earthquake_sound_index, Settings, EARTHQUAKE_SOUND_CATEGORIES,
+};
 use epsp_peer_rs::state::Config;
 
 #[path = "epsp-peer-gui/sounds.rs"]
@@ -488,14 +493,18 @@ fn trim_focus(rect: egui::Rect, la0: f64, la1: f64, lo0: f64, lo1: f64,
     ((la0 + la1) / 2.0, (lo0 + lo1) / 2.0, span)
 }
 fn scale_color(scale: &str) -> egui::Color32 {
+    // 本家 scale_*.png の地色 (アイコンが無い場合の代替描画用)。
+    // 45=5弱 / 46=5弱以上（推定） / 50=5強 / 55=6弱 / 60=6強 / 70=7。
     match scale {
-        "10" => egui::Color32::from_rgb(120, 180, 255),
-        "20" => egui::Color32::from_rgb(80, 200, 120),
-        "30" => egui::Color32::from_rgb(240, 220, 80),
-        "40" => egui::Color32::from_rgb(245, 160, 40),
-        "45" | "46" => egui::Color32::from_rgb(240, 100, 40),
-        "50" | "55" => egui::Color32::from_rgb(220, 40, 40),
-        "60" | "70" => egui::Color32::from_rgb(160, 0, 120),
+        "10" => egui::Color32::from_rgb(160, 224, 255),
+        "20" => egui::Color32::from_rgb(160, 208, 255),
+        "30" => egui::Color32::from_rgb(176, 192, 255),
+        "40" => egui::Color32::from_rgb(112, 224, 128),
+        "45" | "46" => egui::Color32::from_rgb(128, 192, 0),
+        "50" => egui::Color32::from_rgb(240, 128, 0),
+        "55" => egui::Color32::from_rgb(208, 112, 0),
+        "60" => egui::Color32::from_rgb(224, 32, 32),
+        "70" => egui::Color32::from_rgb(160, 0, 32),
         _ => egui::Color32::GRAY,
     }
 }
@@ -640,7 +649,7 @@ fn event_from_raw(kind: &str, received_at: i64, raw: &str) -> Option<EpspEvent> 
                 if d.is_empty() { continue; }
                 match d.chars().next().unwrap() {
                     '-' => pref = d[1..].to_string(),
-                    '+' => scale = d[1..].to_string(),
+                    '+' => scale = normalize_scale(&d[1..]),
                     '=' => comments.push(d[1..].replace("&newline;", "\n")),
                     '*' => points.push(ObservationPoint { prefecture: pref.clone(),
                         scale: scale.clone(), name: d[1..].to_string() }),
@@ -649,12 +658,12 @@ fn event_from_raw(kind: &str, received_at: i64, raw: &str) -> Option<EpspEvent> 
             }
             Some(EpspEvent::Earthquake {
                 received_at, valid_signature: false, expired: true,
-                occurred_time: a[0].into(), max_scale: a[1].into(),
+                occurred_time: a[0].into(), max_scale: normalize_scale(a[1]),
                 tsunami_type: a[2].parse().unwrap_or(-1),
                 info_type: a[3].parse().unwrap_or(-1),
                 destination: a[4].into(), depth: a[5].into(), magnitude: a[6].into(),
-                is_correction: a[7] == "1", latitude: a[8].parse().ok(),
-                longitude: a[9].parse().ok(), issue_from: a[10].into(),
+                is_correction: a[7] == "1", latitude: parse_coordinate(a[8]),
+                longitude: parse_coordinate(a[9]), issue_from: a[10].into(),
                 points, comments, raw: raw.to_string(),
             })
         }
@@ -884,7 +893,7 @@ struct App {
     // (表示/通知/音は settings.notif_* に保存する)
     notif_enabled: [bool; 4],
     last_eq_time: String,
-    last_eq_sound: &'static str,
+    last_eq_sound: String,
     // テスト表示の感知情報集計 (本家 TestUserquake の固定値)
     test_userquake: Option<Aggregation>,
     pending_test: Option<(Instant, usize)>,
@@ -923,7 +932,7 @@ impl App {
             detail_open: false,
             flash_until: None, flash_title_on: false,
             started_at: Instant::now(),
-            notif_enabled, last_eq_time: String::new(), last_eq_sound: "P2PQ_Sndt",
+            notif_enabled, last_eq_time: String::new(), last_eq_sound: String::new(),
             test_userquake: None,
             pending_test: None, screenshot: None, screenshot_requested: false,
             history_rx: None, history_loading: false,
@@ -1261,10 +1270,10 @@ fn notification_text_with(e: &EpspEvent, area_name: &dyn Fn(&str) -> String,
                 };
                 let body = if *info_type == 1 {
                     // 震度速報: 最大震度の観測点名を列挙 (本家 Notifier)
-                    let max = points.iter().filter_map(|pt| pt.scale.parse::<i32>().ok())
+                    let max = points.iter().filter_map(|pt| scale_value(&pt.scale))
                         .max().unwrap_or(0);
                     let names: Vec<&str> = points.iter()
-                        .filter(|pt| pt.scale.parse::<i32>().unwrap_or(0) == max)
+                        .filter(|pt| scale_value(&pt.scale).unwrap_or(0) == max)
                         .map(|pt| pt.name.as_str()).collect();
                     format!("震度{}: {}", scale_label(&max.to_string()), names.join("、"))
                 } else {
@@ -1334,22 +1343,38 @@ impl App {
     fn maybe_notify(&mut self, e: &EpspEvent) -> bool {
         match e {
             EpspEvent::Earthquake { info_type, occurred_time, .. } => {
-                let foreign = *info_type == 5;
-                if self.settings.notify_earthquake
-                    && e.max_scale_value().unwrap_or(0) >= self.settings.notify_min_scale
-                    && (!foreign || self.settings.notify_foreign) {
+                // 本家 Notifier / SoundPlayer / Activator 共通の条件:
+                // 震源情報は震度3とみなす。海外は震度不明でも海外通知オンなら対象。
+                // 種別不明 (6) は対象外。
+                let scale = if *info_type == 2 { 30 }
+                    else { e.max_scale_value().unwrap_or(-1) };
+                let foreign = *info_type == 5 && self.settings.notify_foreign;
+                if self.settings.notify_earthquake && *info_type != 6
+                    && (scale >= self.settings.notify_min_scale || foreign) {
                     if notice_allowed(&self.settings, 0) { let (t, b) = self.notification_text(e); notify(&t, &b, false); }
-                    if self.settings.notif_sound[0] && *info_type != 2 {
-                        // 本家: 震源情報は鳴らさない。同一発生時刻・同一音は重複再生しない
-                        let snd = sounds::earthquake_sound(
-                            *info_type, e.max_scale_value().unwrap_or(0));
-                        if *occurred_time != self.last_eq_time || snd != self.last_eq_sound {
-                            if self.settings.sound_file.is_empty() {
-                                sounds::play_embedded(snd);
-                            } else { play_sound(&self.settings.sound_file.clone()); }
+                    if self.settings.notif_sound[0] {
+                        // Rust版追加: 震度別 + 海外のカテゴリごとに
+                        // チェックボックスと通知音ファイルを指定できる。
+                        // 震源情報は本家通り鳴らさない (カテゴリなし)。
+                        if let Some(cat) = earthquake_sound_index(*info_type, scale) {
+                            if self.settings.earthquake_sound_enabled[cat] {
+                                let file = self.settings.earthquake_sound_files[cat].clone();
+                                let snd = sounds::earthquake_sound(*info_type, scale);
+                                // 同一発生時刻・同一カテゴリ・同一音は重複再生しない。
+                                // カテゴリが変われば本家同梱音が同じ区分でも鳴らす
+                                // (震度別ファイル指定を効かせるため)。
+                                let key = format!("{}:{}", cat,
+                                    if file.is_empty() { snd } else { &file });
+                                if *occurred_time != self.last_eq_time
+                                    || key != self.last_eq_sound {
+                                    if file.is_empty() {
+                                        sounds::play_embedded(snd);
+                                    } else { play_sound(&file); }
+                                    self.last_eq_time = occurred_time.clone();
+                                    self.last_eq_sound = key;
+                                }
+                            }
                         }
-                        self.last_eq_time = occurred_time.clone();
-                        self.last_eq_sound = snd;
                     }
                     return self.settings.notif_show[0];
                 }
@@ -1705,7 +1730,7 @@ impl App {
             EpspEvent::Earthquake { max_scale, .. } => {
                 p.text(egui::pos2(x0 + 16.0, rect.top() + 16.0), egui::Align2::CENTER_CENTER,
                        "震度", font(12.0), pal().text);
-                let v = max_scale.parse::<i32>().unwrap_or(0);
+                let v = scale_value(max_scale).unwrap_or(0);
                 let color = if v >= 45 { pal().error } else { pal().text }; // 本家 ScaleForeground
                 p.text(egui::pos2(x0 + 16.0, rect.top() + 38.0), egui::Align2::CENTER_CENTER,
                        scale_label(max_scale), font(15.0), color);
@@ -1931,7 +1956,7 @@ impl App {
         // 表示サイズは地図の表示倍率で換算する。
         let px = rect.width() as f64 / (span / 29.0 * 4096.0);
         let mut sorted: Vec<&ObservationPoint> = points.iter().collect();
-        sorted.sort_by_key(|pt| pt.scale.parse::<i32>().unwrap_or(0));
+        sorted.sort_by_key(|pt| scale_value(&pt.scale).unwrap_or(0));
         for pt in sorted {
             let is_area = self.areas.contains_key(&pt.name);
             let coord = self.stations.get(&pt.name)
@@ -1993,7 +2018,7 @@ impl App {
                 // 県ごとにまとめ、最大震度の降順
                 let mut prefs: Vec<(String, i32, Vec<&ObservationPoint>)> = Vec::new();
                 for pt in &points {
-                    let v = pt.scale.parse::<i32>().unwrap_or(0);
+                    let v = scale_value(&pt.scale).unwrap_or(0);
                     if let Some(g) = prefs.iter_mut().find(|g| g.0 == pt.prefecture) {
                         g.1 = g.1.max(v); g.2.push(pt);
                     } else { prefs.push((pt.prefecture.clone(), v, vec![pt])); }
@@ -2002,7 +2027,8 @@ impl App {
                 for (pref, _, pts) in &prefs {
                     ui.label(egui::RichText::new(pref).size(16.0).strong().color(pal().text));
                     let mut sorted: Vec<&&ObservationPoint> = pts.iter().collect();
-                    sorted.sort_by(|a, b| b.scale.cmp(&a.scale));
+                    sorted.sort_by_key(|pt| std::cmp::Reverse(
+                        scale_value(&pt.scale).unwrap_or(0)));
                     for pt in sorted {
                         ui.horizontal(|ui| {
                             if let Some(tex) = app.texture(ui.ctx(), &format!("scale_{}", pt.scale)) {
@@ -2685,7 +2711,7 @@ impl App {
                     .selected_text(rich(format!("震度 {} 以上",
                         scale_label(&self.settings.notify_min_scale.to_string())), 14.0))
                     .show_ui(ui, |ui| {
-                        for v in [10, 20, 30, 40, 45, 46, 50, 55, 60] {
+                        for v in [10, 20, 30, 40, 45, 50, 55, 60, 70] {
                             ui.selectable_value(&mut self.settings.notify_min_scale, v,
                                 format!("震度 {} 以上", scale_label(&v.to_string())));
                         }
@@ -2749,13 +2775,29 @@ impl App {
         toggle_row(ui, "EEW・津波を緊急通知にする (オフで本家通り全て通常通知)",
                    &mut self.settings.urgent_notifications);
         ui.label(rich("通知音ファイル (空欄は本家同梱の効果音。指定時はそのファイルを再生)", 14.0));
-        for (label, field) in [("地震情報", &mut self.settings.sound_file),
-                               ("地震感知情報", &mut self.settings.sound_userquake_file),
+        ui.label(egui::RichText::new(
+            "地震情報は震度別 + 海外で指定できます。チェックを外した震度・海外では音を鳴らしません (通知表の「音を鳴らす」もオンの場合)。震度5弱には「5弱以上（推定）」を含みます。")
+            .size(12.0).color(pal().dim));
+        let field_w = (ui.available_width() - 140.0).clamp(180.0, 460.0);
+        ui.label(rich("地震情報", 13.0));
+        for (cat, (_, label)) in EARTHQUAKE_SOUND_CATEGORIES.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.add_sized([128.0, 24.0], egui::Checkbox::new(
+                    &mut self.settings.earthquake_sound_enabled[cat],
+                    rich(*label, 13.0)));
+                let enabled = self.settings.earthquake_sound_enabled[cat];
+                ui.add_enabled_ui(enabled, |ui| {
+                    ui.add_sized([field_w, 24.0], egui::TextEdit::singleline(
+                        &mut self.settings.earthquake_sound_files[cat]));
+                });
+            });
+        }
+        for (label, field) in [("地震感知情報", &mut self.settings.sound_userquake_file),
                                ("津波予報", &mut self.settings.sound_tsunami_file),
                                ("緊急地震速報", &mut self.settings.sound_eew_file)] {
             ui.horizontal(|ui| {
-                ui.label(rich(label, 13.0));
-                ui.text_edit_singleline(field);
+                ui.add_sized([128.0, 24.0], egui::Label::new(rich(label, 13.0)));
+                ui.add_sized([field_w, 24.0], egui::TextEdit::singleline(field));
             });
         }
         ui.add_space(12.0);

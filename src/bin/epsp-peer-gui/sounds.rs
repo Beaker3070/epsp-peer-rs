@@ -153,7 +153,9 @@ pub fn play_eew_voice(cancelled: bool, follow_up: bool, area_codes: &[i32]) {
     });
 }
 
-/// 地震情報の効果音 (本家 calcSoundType)。info_type: 2=震源, 5=遠地。
+/// 地震情報の本家同梱効果音 (本家 calcSoundType)。info_type: 2=震源, 5=遠地。
+/// 震度コードは 45=5弱 / 50=5強 / 55=6弱 / 60=6強 / 70=7 で、
+/// 本家同梱音は 5弱〜5強=Snd3、6弱以上=Snd4 の2区分。
 pub fn earthquake_sound(info_type: i32, scale: i32) -> &'static str {
     if info_type == 2 || info_type == 5 { return "P2PQ_Snd0"; }
     if scale >= 55 { "P2PQ_Snd4" }
@@ -179,8 +181,12 @@ mod tests {
     fn earthquake_sound_mapping() {
         assert_eq!(earthquake_sound(2, 70), "P2PQ_Snd0");
         assert_eq!(earthquake_sound(5, 10), "P2PQ_Snd0");
-        assert_eq!(earthquake_sound(3, 55), "P2PQ_Snd4");
-        assert_eq!(earthquake_sound(3, 45), "P2PQ_Snd3");
+        assert_eq!(earthquake_sound(3, 70), "P2PQ_Snd4");
+        assert_eq!(earthquake_sound(3, 60), "P2PQ_Snd4");
+        assert_eq!(earthquake_sound(3, 55), "P2PQ_Snd4"); // 6弱
+        assert_eq!(earthquake_sound(3, 50), "P2PQ_Snd3"); // 5強
+        assert_eq!(earthquake_sound(3, 46), "P2PQ_Snd3"); // 5弱以上（推定）
+        assert_eq!(earthquake_sound(3, 45), "P2PQ_Snd3"); // 5弱
         assert_eq!(earthquake_sound(3, 30), "P2PQ_Snd2");
         assert_eq!(earthquake_sound(3, 10), "P2PQ_Snd1");
     }
