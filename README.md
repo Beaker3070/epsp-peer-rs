@@ -68,3 +68,18 @@ cargo build --release --features gui
 GUI はオリジナル WpfClient の構成 (情報/地震感知情報/履歴/設定/状態タブ、
 種別別通知設定、感知情報集計、履歴保存・復元、地図ズーム/パン) に寄せてある。
 実装済み/未実装/実装不可の差分表は [PARITY.md](PARITY.md) を参照。
+
+## Debianパッケージ
+
+Debian 13 (amd64) 向け `.deb` を作成できる。
+
+```bash
+./packaging/build-deb.sh
+sudo apt install ./dist/epsp-peer-rs_0.2.0-1_amd64.deb
+epsp-peer-gui
+```
+
+パッケージには GUI (`epsp-peer-gui`)、CLI (`epsp-peer-rs`)、
+デスクトップエントリとアイコンが含まれる。起動時履歴取得には `curl`、
+効果音・読み上げには `ffmpeg` 等、日本語表示には Noto Sans CJK 等の
+フォントを推奨する。

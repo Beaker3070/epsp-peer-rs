@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --features gui --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --features gui
+      - name: Clippy (native HTTP/audio)
+        run: cargo clippy --features gui-native --all-targets -- -D warnings
+      - name: Test (native HTTP/audio)
+        run: cargo test --features gui-native
+
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build GUI and CLI
+        run: cargo build --features gui --bins

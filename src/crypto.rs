@@ -27,11 +27,21 @@ fn is_expired(expire: &str, now_naive: i64) -> bool {
 }
 
 fn is_valid_signature(data: &[u8], public_key_b64: &str, signature_b64: &str) -> bool {
-    let der = match B64.decode(public_key_b64) { Ok(d) => d, Err(_) => return false };
-    let key = match RsaPublicKey::from_public_key_der(&der) { Ok(k) => k, Err(_) => return false };
-    let sig = match B64.decode(signature_b64) { Ok(s) => s, Err(_) => return false };
+    let der = match B64.decode(public_key_b64) {
+        Ok(d) => d,
+        Err(_) => return false,
+    };
+    let key = match RsaPublicKey::from_public_key_der(&der) {
+        Ok(k) => k,
+        Err(_) => return false,
+    };
+    let sig = match B64.decode(signature_b64) {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
     let hashed = Sha1::digest(data);
-    key.verify(Pkcs1v15Sign::new::<Sha1>(), &hashed, &sig).is_ok()
+    key.verify(Pkcs1v15Sign::new::<Sha1>(), &hashed, &sig)
+        .is_ok()
 }
 
 fn sign_data(expire: &str, data_sjis: &[u8]) -> Vec<u8> {
@@ -42,35 +52,70 @@ fn sign_data(expire: &str, data_sjis: &[u8]) -> Vec<u8> {
 }
 
 /// サーバ署名データ (551/552/561) の検証。data は Shift_JIS バイト列のまま渡す。
-pub fn verify_server_data(data_sjis: &[u8], expire: &str, signature: &str, now_naive: i64) -> VerifyResult {
+pub fn verify_server_data(
+    data_sjis: &[u8],
+    expire: &str,
+    signature: &str,
+    now_naive: i64,
+) -> VerifyResult {
     VerifyResult {
         is_expired: is_expired(expire, now_naive),
-        is_valid_signature: is_valid_signature(&sign_data(expire, data_sjis), SERVER_PROOF_KEY, signature),
+        is_valid_signature: is_valid_signature(
+            &sign_data(expire, data_sjis),
+            SERVER_PROOF_KEY,
+            signature,
+        ),
     }
 }
 
 /// 地震感知情報 (555) の検証。鍵署名 (PeerProofKey) とデータ署名の両方。
 #[allow(clippy::too_many_arguments)]
 pub fn verify_userquake(
-    data_sjis: &[u8], data_expire: &str, data_signature: &str,
-    public_key: &str, key_signature: &str, key_expire: &str, now_naive: i64,
+    data_sjis: &[u8],
+    data_expire: &str,
+    data_signature: &str,
+    public_key: &str,
+    key_signature: &str,
+    key_expire: &str,
+    now_naive: i64,
 ) -> VerifyResult {
     // 鍵検証: 公開鍵DER + 鍵有効期限文字列
     let key_result = VerifyResult {
         is_expired: is_expired(key_expire, now_naive),
-        is_valid_signature: B64.decode(public_key).map(|der| {
-            let mut v = der;
-            v.extend_from_slice(key_expire.as_bytes());
-            is_valid_signature(&v, PEER_PROOF_KEY, key_signature)
-        }).unwrap_or(false),
+        is_valid_signature: B64
+            .decode(public_key)
+            .map(|der| {
+                let mut v = der;
+                v.extend_from_slice(key_expire.as_bytes());
+                is_valid_signature(&v, PEER_PROOF_KEY, key_signature)
+            })
+            .unwrap_or(false),
     };
     if key_result.is_expired || !key_result.is_valid_signature {
         return key_result;
     }
     VerifyResult {
         is_expired: is_expired(data_expire, now_naive),
-        is_valid_signature: is_valid_signature(&sign_data(data_expire, data_sjis), public_key, data_signature),
+        is_valid_signature: is_valid_signature(
+            &sign_data(data_expire, data_sjis),
+            public_key,
+            data_signature,
+        ),
     }
+}
+
+/// 555 データ署名だけの検証。ローカル疑似サーバでは鍵署名を作れないため分離する。
+pub fn verify_userquake_data_signature(
+    data_sjis: &[u8],
+    data_expire: &str,
+    data_signature: &str,
+    public_key: &str,
+) -> bool {
+    is_valid_signature(
+        &sign_data(data_expire, data_sjis),
+        public_key,
+        data_signature,
+    )
 }
 
 pub struct UserquakeSignResult {
@@ -80,7 +125,12 @@ pub struct UserquakeSignResult {
 }
 
 /// 地震感知情報への署名 (送信は Phase 1 では行わないが、APIとして実装)。
-pub fn sign_userquake(peer_id: i32, private_key_b64: &str, area_code: &str, now_naive: i64) -> Option<UserquakeSignResult> {
+pub fn sign_userquake(
+    peer_id: i32,
+    private_key_b64: &str,
+    area_code: &str,
+    now_naive: i64,
+) -> Option<UserquakeSignResult> {
     let expire = timeutil::format_epsp_time(now_naive + 60);
     let unique = format!("{:05}{}", peer_id, unique_suffix(now_naive));
     let data = format!("{},{}", unique, area_code);
@@ -89,7 +139,11 @@ pub fn sign_userquake(peer_id: i32, private_key_b64: &str, area_code: &str, now_
     let target = sign_data(&expire, &crate::packet::encode_sjis(&data));
     let hashed = Sha1::digest(&target);
     let sig = key.sign(Pkcs1v15Sign::new::<Sha1>(), &hashed).ok()?;
-    Some(UserquakeSignResult { signature: B64.encode(sig), expire, data })
+    Some(UserquakeSignResult {
+        signature: B64.encode(sig),
+        expire,
+        data,
+    })
 }
 
 fn unique_suffix(now_naive: i64) -> String {
@@ -116,7 +170,10 @@ mod tests {
         let r = sign_userquake(123, TEST_PRIV, "350", now).unwrap();
         // データ署名部だけを直接検証
         let ok = is_valid_signature(
-            &sign_data(&r.expire, &crate::packet::encode_sjis(&r.data)), TEST_PUB, &r.signature);
+            &sign_data(&r.expire, &crate::packet::encode_sjis(&r.data)),
+            TEST_PUB,
+            &r.signature,
+        );
         assert!(ok);
         assert!(r.data.ends_with(",350"));
     }

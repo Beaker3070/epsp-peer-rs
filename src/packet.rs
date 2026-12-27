@@ -21,7 +21,11 @@ impl Packet {
     }
 
     pub fn parse(line: &[u8]) -> Option<Packet> {
-        let line: Vec<u8> = line.iter().copied().filter(|b| *b != b'\r' && *b != b'\n').collect();
+        let line: Vec<u8> = line
+            .iter()
+            .copied()
+            .filter(|b| *b != b'\r' && *b != b'\n')
+            .collect();
         // 空白で最大3分割
         let mut parts: Vec<&[u8]> = Vec::new();
         let mut start = 0;
@@ -52,7 +56,9 @@ impl Packet {
         if !self.data.is_empty() {
             out.push(b' ');
             for (i, d) in self.data.iter().enumerate() {
-                if i > 0 { out.push(b':'); }
+                if i > 0 {
+                    out.push(b':');
+                }
                 out.extend_from_slice(d);
             }
         }
@@ -92,6 +98,18 @@ mod tests {
     fn parse_invalid() {
         assert!(Packet::parse(b"abc 1 x").is_none());
         assert!(Packet::parse(b"551 x y").is_none());
+    }
+    #[test]
+    fn relay_preserves_data_bytes() {
+        // 中継ではhop以外を変更しない。Shift_JISとして不正なバイト列でも
+        // 文字列へ変換して再エンコードせず、そのまま保持する。
+        let line = b"551 3 expire:sig:\x8b\x7b\x8f\xe9:\xff\xfe\x80";
+        let mut p = Packet::parse(line).unwrap();
+        p.hop += 1;
+        assert_eq!(
+            p.to_bytes(),
+            b"551 4 expire:sig:\x8b\x7b\x8f\xe9:\xff\xfe\x80"
+        );
     }
     #[test]
     fn sjis_roundtrip() {

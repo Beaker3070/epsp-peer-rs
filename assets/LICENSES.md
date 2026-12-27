@@ -40,3 +40,5 @@ development team) の `Map/Resources/` から取得した。
   EEW_VOICEVOXproject.vvproj による)。VOICEVOX の利用規約上、
   クレジット表記「VOICEVOX:四国めたん」が必要なため、設定画面の
   音声読み上げ項目に明記している。
+- `packaging/epsp-peer-rs.png`: アプリケーションアイコン。本家
+  `AutoUpdater/Resources/icon.png` (epsp-peer-cs、MIT) から流用。
