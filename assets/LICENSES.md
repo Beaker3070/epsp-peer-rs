@@ -6,7 +6,9 @@ development team) の `Map/Resources/` から取得した。
 - `japan-gsi_1024.png` / `japan-gsi_2048.png` / `japan-gsi_4096.png`: 日本地図画像 (本家 `Map/Resources/Maps/japan-gsi_*-8bit.png` そのまま。画面ごとに本家と同じ解像度を使い分ける)。描画範囲は左上 北緯47度・東経121度、
   右下 北緯23度・東経150度、メルカトル図法。日本部分は地理院タイル
   (国土地理院) を使用し CC BY 4.0 互換。それ以外の部分は GSHHG データを
-  GMT で生成したもので LGPL v3。出典表示: 国土地理院 地理院タイル。
+  GMT で生成したもので LGPL v3
+  (https://www.gnu.org/licenses/lgpl-3.0.html)。
+  出典表示: 国土地理院 地理院タイル。
 - `Areas.csv`: 震度観測区域名・代表座標。区域名は気象庁「緊急地震速報や
   震度情報で用いる区域の名称」に基づく (CC BY 4.0)。
 - `Stations.csv`: 震度観測点名・座標。気象庁「震度観測点」に基づく
@@ -20,7 +22,7 @@ development team) の `Map/Resources/` から取得した。
   本家 Map `Resources/Images/` (感知情報の信頼度ラベル
   confidence_A〜F.png)。いずれも
   epsp-peer-cs (MIT, Copyright (c) 2018 P2PQuake development team) から流用。
-  MITライセンス本文は upstream/LICENSE を参照。
+  MITライセンス本文はリポジトリルートの LICENSE を参照。
 - `area_polygons.txt`: 本家 `Map/Resources/Points/earthquake.json` と
   `userquake.json` (気象庁公開情報、CC BY 4.0。userquake は加工データ) の
   区域ポリゴンを描画用テキストに変換したもの。
@@ -40,3 +42,5 @@ development team) の `Map/Resources/` から取得した。
   EEW_VOICEVOXproject.vvproj による)。VOICEVOX の利用規約上、
   クレジット表記「VOICEVOX:四国めたん」が必要なため、設定画面の
   音声読み上げ項目に明記している。
+- `packaging/epsp-peer-rs.png`: アプリケーションアイコン。本家
+  `AutoUpdater/Resources/icon.png` (epsp-peer-cs、MIT) から流用。

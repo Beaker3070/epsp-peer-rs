@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=P2P地震情報 (epsp-peer-rs)
+Comment=EPSP (P2P地震情報) peer client
+Exec=epsp-peer-gui
+Icon=epsp-peer-rs
+Terminal=false
+Categories=Network;Science;
+StartupWMClass=epsp-peer-gui
+Keywords=earthquake;P2P;EPSP;地震;

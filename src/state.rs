@@ -14,7 +14,9 @@ pub struct KeyData {
 }
 impl KeyData {
     pub fn is_expired(&self, now_naive: i64) -> bool {
-        timeutil::parse_epsp_time(&self.expire).map(|t| t < now_naive).unwrap_or(true)
+        timeutil::parse_epsp_time(&self.expire)
+            .map(|t| t < now_naive)
+            .unwrap_or(true)
     }
 }
 
@@ -25,6 +27,8 @@ pub struct Config {
     pub max_connections: usize,
     pub is_port_open: bool, // ポート開放チェックを要求するか
     pub servers: Vec<String>,
+    /// 維持接続の間隔秒。0 は接続数に応じた既定値。
+    pub maintain_interval_secs: u64,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -39,11 +43,14 @@ impl Default for Config {
                 "p2pquake.info:6910".into(),
                 "p2pquake.xyz:6910".into(),
             ],
+            maintain_interval_secs: 0,
         }
     }
 }
 impl Config {
-    pub fn formatted_area_code(&self) -> String { format!("{:03}", self.area_code) }
+    pub fn formatted_area_code(&self) -> String {
+        format!("{:03}", self.area_code)
+    }
 }
 
 pub struct SharedState {
@@ -67,7 +74,9 @@ impl SharedState {
             is_port_listening: AtomicBool::new(false),
         }
     }
-    pub fn peer_id(&self) -> i32 { self.peer_id.load(Ordering::SeqCst) }
+    pub fn peer_id(&self) -> i32 {
+        self.peer_id.load(Ordering::SeqCst)
+    }
     pub fn protocol_now(&self) -> i64 {
         timeutil::now_jst_naive() + self.time_offset.load(Ordering::SeqCst)
     }

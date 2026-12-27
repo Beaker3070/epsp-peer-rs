@@ -3,7 +3,9 @@
 /// 日時文字列を「JST壁時計のままのunix秒」に変換
 pub fn parse_epsp_time(s: &str) -> Option<i64> {
     let b = s.as_bytes();
-    if b.len() != 19 { return None; }
+    if b.len() != 19 {
+        return None;
+    }
     let num = |a: usize, n: usize| s.get(a..a + n)?.parse::<i64>().ok();
     let (y, mo, d) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
     let (h, mi, se) = (num(11, 2)?, num(14, 2)?, num(17, 2)?);
@@ -14,7 +16,15 @@ pub fn format_epsp_time(unix_naive: i64) -> String {
     let days = unix_naive.div_euclid(86400);
     let rem = unix_naive.rem_euclid(86400);
     let (y, mo, d) = civil_from_days(days);
-    format!("{:04}/{:02}/{:02} {:02}-{:02}-{:02}", y, mo, d, rem / 3600, (rem % 3600) / 60, rem % 60)
+    format!(
+        "{:04}/{:02}/{:02} {:02}-{:02}-{:02}",
+        y,
+        mo,
+        d,
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
 }
 
 /// 現在のJST壁時計 (unix秒 + 9h)
@@ -52,7 +62,11 @@ mod tests {
     use super::*;
     #[test]
     fn roundtrip() {
-        for s in ["2026/12/24 13-15-40", "2022/07/02 22-52-50", "2000/01/01 00-00-00"] {
+        for s in [
+            "2026/12/24 13-15-40",
+            "2022/07/02 22-52-50",
+            "2000/01/01 00-00-00",
+        ] {
             assert_eq!(format_epsp_time(parse_epsp_time(s).unwrap()), s);
         }
     }

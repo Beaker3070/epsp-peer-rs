@@ -4,21 +4,30 @@ use std::sync::Mutex;
 
 use crate::packet::Packet;
 
+type DedupInner = (VecDeque<Vec<u8>>, std::collections::HashSet<Vec<u8>>);
+
 pub struct DuplicateRemover {
-    inner: Mutex<(VecDeque<Vec<u8>>, std::collections::HashSet<Vec<u8>>)>,
+    inner: Mutex<DedupInner>,
     capacity: usize,
 }
 impl Default for DuplicateRemover {
-    fn default() -> Self { Self::new(10000) }
+    fn default() -> Self {
+        Self::new(10000)
+    }
 }
 impl DuplicateRemover {
     pub fn new(capacity: usize) -> Self {
-        Self { inner: Mutex::new((VecDeque::new(), Default::default())), capacity }
+        Self {
+            inner: Mutex::new((VecDeque::new(), Default::default())),
+            capacity,
+        }
     }
     pub fn is_duplicate(&self, packet: &Packet) -> bool {
         let mut key = format!("{}:", packet.code).into_bytes();
         for (i, d) in packet.data.iter().enumerate() {
-            if i > 0 { key.push(b':'); }
+            if i > 0 {
+                key.push(b':');
+            }
             key.extend_from_slice(d);
         }
         let mut g = self.inner.lock().unwrap();
@@ -26,7 +35,9 @@ impl DuplicateRemover {
             return true;
         }
         if g.0.len() >= self.capacity {
-            if let Some(old) = g.0.pop_front() { g.1.remove(&old); }
+            if let Some(old) = g.0.pop_front() {
+                g.1.remove(&old);
+            }
         }
         g.1.insert(key.clone());
         g.0.push_back(key);
@@ -39,7 +50,11 @@ pub struct UserquakeDuplicateRemover {
     inner: Mutex<HashMap<String, i64>>,
 }
 impl Default for UserquakeDuplicateRemover {
-    fn default() -> Self { Self { inner: Mutex::new(HashMap::new()) } }
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(HashMap::new()),
+        }
+    }
 }
 impl UserquakeDuplicateRemover {
     pub fn is_duplicate(&self, public_key: &str, now_naive: i64) -> bool {
